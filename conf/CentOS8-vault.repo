@@ -1,0 +1,25 @@
+# Official CentOS 8.5.2111 vault repositories
+[baseos]
+name=CentOS-8.5.2111 - BaseOS
+baseurl=https://vault.centos.org/8.5.2111/BaseOS/$basearch/os/
+gpgcheck=1
+gpgkey=https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official
+
+[appstream]
+name=CentOS-8.5.2111 - AppStream
+baseurl=https://vault.centos.org/8.5.2111/AppStream/$basearch/os/
+gpgcheck=1
+gpgkey=https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official
+
+[extras]
+name=CentOS-8.5.2111 - Extras
+baseurl=https://vault.centos.org/8.5.2111/extras/$basearch/os/
+gpgcheck=1
+gpgkey=https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official
+
+[PowerTools]
+name=CentOS-8.5.2111 - PowerTools
+baseurl=https://vault.centos.org/8.5.2111/PowerTools/$basearch/os/
+gpgcheck=1
+enabled=0
+gpgkey=https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official
