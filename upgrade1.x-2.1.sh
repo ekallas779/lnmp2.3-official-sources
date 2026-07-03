@@ -373,8 +373,7 @@ else
         Upgrade_Dependent
         echo "Copy lnmp manager..."
         sleep 1
-        \cp ${cur_dir}/conf/lnmp /bin/lnmp
-        chmod +x /bin/lnmp
+        Install_LNMP_Manager "${cur_dir}/conf/lnmp" || exit 1
         echo "Copy configure files..."
         sleep 1
         if [ ! -s /usr/local/nginx/conf/enable-php.conf ]; then
@@ -396,8 +395,7 @@ else
         Upgrade_Dependent
         echo "Copy lnmp manager..."
         sleep 1
-        \cp ${cur_dir}/conf/lnmpa /bin/lnmp
-        chmod +x /bin/lnmp
+        Install_LNMP_Manager "${cur_dir}/conf/lnmpa" || exit 1
         echo "Copy configure files..."
         sleep 1
         \cp ${cur_dir}/conf/proxy.conf /usr/local/nginx/conf/proxy.conf
@@ -418,8 +416,7 @@ else
         Upgrade_Dependent
         echo "Copy configure files..."
         sleep 1
-        \cp ${cur_dir}/conf/lamp /bin/lnmp
-        chmod +x /bin/lnmp
+        Install_LNMP_Manager "${cur_dir}/conf/lamp" || exit 1
         echo "Copy configure files..."
         sleep 1
         if /usr/local/apache/bin/httpd -v|grep -Eqi "Apache/2.2."; then
@@ -434,11 +431,6 @@ else
         fi
     fi
 
-    if [ "${DB_Name}" = "mariadb" ]; then
-        sed -i 's#/etc/init.d/mysql#/etc/init.d/mariadb#' /bin/lnmp
-    elif [ "${DB_Name}" = "None" ]; then
-        sed -i 's#/etc/init.d/mysql.*##' /bin/lnmp
-    fi
 
     if [ -s /usr/local/acme.sh/acme.sh ]; then
         . "/usr/local/acme.sh/acme.sh.env"

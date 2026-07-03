@@ -38,19 +38,15 @@ Add_Iptables_Rules()
 Add_LNMP_Startup()
 {
     echo "Add Startup and Starting LNMP..."
-    \cp ${cur_dir}/conf/lnmp /bin/lnmp
-    chmod +x /bin/lnmp
+    Install_LNMP_Manager "${cur_dir}/conf/lnmp" || return 1
     StartUp nginx
     StartOrStop start nginx
     if [[ "${DBSelect}" =~ ^(6|7|8|9|10|12|13)$ ]]; then
         StartUp mariadb
         StartOrStop start mariadb
-        sed -i 's#/etc/init.d/mysql#/etc/init.d/mariadb#' /bin/lnmp
     elif [ "${DBSelect}" = "11" ]; then
         StartUp mysql
         StartOrStop start mysql
-    elif [ "${DBSelect}" = "0" ]; then
-        sed -i 's#/etc/init.d/mysql.*##' /bin/lnmp
     fi
     StartUp php-fpm
     StartOrStop start php-fpm
@@ -62,19 +58,15 @@ Add_LNMP_Startup()
 Add_LNMPA_Startup()
 {
     echo "Add Startup and Starting LNMPA..."
-    \cp ${cur_dir}/conf/lnmpa /bin/lnmp
-    chmod +x /bin/lnmp
+    Install_LNMP_Manager "${cur_dir}/conf/lnmpa" || return 1
     StartUp nginx
     StartOrStop start nginx
     if [[ "${DBSelect}" =~ ^(6|7|8|9|10|12|13)$ ]]; then
         StartUp mariadb
         StartOrStop start mariadb
-        sed -i 's#/etc/init.d/mysql#/etc/init.d/mariadb#' /bin/lnmp
     elif [ "${DBSelect}" = "11" ]; then
         StartUp mysql
         StartOrStop start mysql
-    elif [ "${DBSelect}" = "0" ]; then
-        sed -i 's#/etc/init.d/mysql.*##' /bin/lnmp
     fi
     StartUp httpd
     StartOrStop start httpd
@@ -83,19 +75,15 @@ Add_LNMPA_Startup()
 Add_LAMP_Startup()
 {
     echo "Add Startup and Starting LAMP..."
-    \cp ${cur_dir}/conf/lamp /bin/lnmp
-    chmod +x /bin/lnmp
+    Install_LNMP_Manager "${cur_dir}/conf/lamp" || return 1
     StartUp httpd
     StartOrStop start httpd
     if [[ "${DBSelect}" =~ ^(6|7|8|9|10|12|13)$ ]]; then
         StartUp mariadb
         StartOrStop start mariadb
-        sed -i 's#/etc/init.d/mysql#/etc/init.d/mariadb#' /bin/lnmp
     elif [ "${DBSelect}" = "11" ]; then
         StartUp mysql
         StartOrStop start mysql
-    elif [ "${DBSelect}" = "0" ]; then
-        sed -i 's#/etc/init.d/mysql.*##' /bin/lnmp
     fi
 }
 
@@ -243,7 +231,7 @@ Print_Sucess_Info()
     echo "|  Default directory: ${Default_Website_Dir}                              |"
     if [ "${DBSelect}" != "0" ]; then
         echo "+------------------------------------------------------------------------+"
-        echo "|  MySQL/MariaDB root password: ${DB_Root_Password}                          |"
+        echo "|  Database root password is not printed or stored in this install log.  |"
     fi
     echo "+------------------------------------------------------------------------+"
     lnmp status

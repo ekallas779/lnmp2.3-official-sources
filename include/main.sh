@@ -839,6 +839,8 @@ Check_Stack()
     fi
 }
 
+DB_Defaults_File=""
+
 Check_DB()
 {
     if [[ -s /usr/local/mariadb/bin/mysql && -s /usr/local/mariadb/bin/mysqld_safe && -s /etc/my.cnf ]]; then
@@ -861,19 +863,20 @@ Check_DB()
 
 Do_Query()
 {
-    echo "$1" >/tmp/.mysql.tmp
     Check_DB
-    ${MySQL_Bin} --defaults-file=~/.my.cnf </tmp/.mysql.tmp
-    return $?
+    [ -n "${DB_Defaults_File:-}" ] && [ -r "${DB_Defaults_File}" ] || return 1
+    printf '%s\n' "$1" | "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket --batch
 }
 
 Make_TempMycnf()
 {
     local option_password
+    TempMycnf_Clean
+    DB_Defaults_File=$(mktemp "${TMPDIR:-/tmp}/lnmp-mysql-client.XXXXXX") || return 1
+    chmod 600 "${DB_Defaults_File}" || return 1
     option_password=${1//\\/\\\\}
     option_password=${option_password//\"/\\\"}
-    printf '[client]\nuser=root\npassword="%s"\n' "${option_password}" >~/.my.cnf
-    chmod 600 ~/.my.cnf
+    printf '[client]\nuser=root\npassword="%s"\nprotocol=socket\n' "${option_password}" > "${DB_Defaults_File}"
 }
 
 Verify_DB_Password()
@@ -881,9 +884,10 @@ Verify_DB_Password()
     Check_DB
     status=1
     while [ $status -eq 1 ]; do
-        read -s -p "Enter current root password of Database (Password will not shown): " DB_Root_Password
-        Make_TempMycnf "${DB_Root_Password}"
-        Do_Query ""
+        read -r -s -p "Enter current root password of Database (Password will not shown): " DB_Root_Password
+        echo
+        Make_TempMycnf "${DB_Root_Password}" || return 1
+        Do_Query "SELECT 1;" >/dev/null 2>&1
         status=$?
     done
     echo "OK, MySQL root password correct."
@@ -891,12 +895,10 @@ Verify_DB_Password()
 
 TempMycnf_Clean()
 {
-    if [ -s ~/.my.cnf ]; then
-        rm -f ~/.my.cnf
+    if [ -n "${DB_Defaults_File:-}" ] && [ -e "${DB_Defaults_File}" ]; then
+        rm -f -- "${DB_Defaults_File}"
     fi
-    if [ -s /tmp/.mysql.tmp ]; then
-        rm -f /tmp/.mysql.tmp
-    fi
+    DB_Defaults_File=""
 }
 
 StartOrStop()
@@ -925,6 +927,39 @@ Run_Logged()
     local command_status=${PIPESTATUS[0]}
     set +o pipefail
     return "${command_status}"
+}
+
+Install_LNMP_Manager()
+{
+    local source_file=$1
+    local target_file=/bin/lnmp
+    local temp_file="${target_file}.new.$$"
+
+    if [ ! -f "${source_file}" ]; then
+        Echo_Red "LNMP manager source file not found: ${source_file}"
+        return 1
+    fi
+
+    rm -f "${temp_file}"
+    if ! install -m 0755 "${source_file}" "${temp_file}"; then
+        Echo_Red "Unable to stage the LNMP manager script."
+        rm -f "${temp_file}"
+        return 1
+    fi
+
+    if ! bash -n "${temp_file}"; then
+        Echo_Red "Refusing to install an invalid LNMP manager script."
+        rm -f "${temp_file}"
+        return 1
+    fi
+
+    if ! mv -f "${temp_file}" "${target_file}"; then
+        Echo_Red "Unable to install the LNMP manager script."
+        rm -f "${temp_file}"
+        return 1
+    fi
+
+    return 0
 }
 
 Check_WSL() {

@@ -55,7 +55,7 @@ Install_Only_Nginx()
     StartOrStop start nginx
     Add_Iptables_Rules
     \cp ${cur_dir}/conf/index.html ${Default_Website_Dir}/index.html
-    \cp ${cur_dir}/conf/lnmp /bin/lnmp
+    Install_LNMP_Manager "${cur_dir}/conf/lnmp" || return 1
     Check_Nginx_Files
 }
 

@@ -47,28 +47,24 @@ MySQL_APT_Create_Compatibility_Links()
 MySQL_APT_Set_Root_Password()
 {
     local sql_password
-    sql_password=${DB_Root_Password//\\/\\\\}
-    sql_password=${sql_password//\'/\'\'}
+    sql_password=${DB_Root_Password//\'/\'\'}
     if /usr/bin/mysql --protocol=socket -uroot -Nse 'SELECT 1' >/dev/null 2>&1; then
         /usr/bin/mysql --protocol=socket -uroot <<EOF
+SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES';
 ALTER USER 'root'@'localhost' IDENTIFIED BY '${sql_password}';
-DELETE FROM mysql.user WHERE User='';
-DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost','127.0.0.1','::1');
+DROP USER IF EXISTS ''@'localhost', ''@'127.0.0.1', ''@'::1';
 DROP DATABASE IF EXISTS test;
-FLUSH PRIVILEGES;
 EOF
     elif MYSQL_PWD="${DB_Root_Password}" /usr/bin/mysql --protocol=socket -uroot -Nse 'SELECT 1' >/dev/null 2>&1; then
         MYSQL_PWD="${DB_Root_Password}" /usr/bin/mysql --protocol=socket -uroot <<EOF
-DELETE FROM mysql.user WHERE User='';
-DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost','127.0.0.1','::1');
+DROP USER IF EXISTS ''@'localhost', ''@'127.0.0.1', ''@'::1';
 DROP DATABASE IF EXISTS test;
-FLUSH PRIVILEGES;
 EOF
     else
         return 1
     fi
     Make_TempMycnf "${DB_Root_Password}"
-    /usr/bin/mysql --defaults-file="${HOME}/.my.cnf" --protocol=socket -Nse 'SELECT VERSION();' >/dev/null 2>&1
+    /usr/bin/mysql --defaults-extra-file="${DB_Defaults_File}" --protocol=socket -Nse 'SELECT VERSION();' >/dev/null 2>&1
 }
 
 Install_MySQL_APT()

@@ -96,8 +96,7 @@ Install_Pureftpd()
     fi
 
     if [ ! -s /bin/lnmp ]; then
-        \cp ${cur_dir}/conf/lnmp /bin/lnmp
-        chmod +x /bin/lnmp
+        Install_LNMP_Manager "${cur_dir}/conf/lnmp" || return 1
     fi
     id -u www
     if [ $? -ne 0 ]; then

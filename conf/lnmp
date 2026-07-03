@@ -49,6 +49,38 @@ Database_Service()
     fi
 }
 
+
+Nginx_Version_At_Least()
+{
+    local required="$1"
+    local current
+    current=$(/usr/local/nginx/sbin/nginx -v 2>&1 | sed -n 's#^nginx version: nginx/##p')
+    [ -n "${current}" ] || return 1
+    [ "$(printf '%s\n%s\n' "${required}" "${current}" | sort -V | head -n 1)" = "${required}" ]
+}
+
+Nginx_HTTP2_Listen_Config()
+{
+    if Nginx_Version_At_Least 1.25.1; then
+        cat <<'EOF'
+        listen 443 ssl;
+        #listen [::]:443 ssl;
+        http2 on;
+EOF
+    else
+        cat <<'EOF'
+        listen 443 ssl http2;
+        #listen [::]:443 ssl http2;
+EOF
+    fi
+}
+
+Enable_Nginx_SSL_IPv6()
+{
+    local config_file="$1"
+    sed -i -E 's@^([[:space:]]*)#listen \[::\]:443 ssl( http2)?;@\1listen [::]:443 ssl\2;@' "${config_file}"
+}
+
 lnmp_start()
 {
     echo "Starting LNMP..."
@@ -138,8 +170,7 @@ Function_Database()
 {
     case "$1" in
         [aA][dD][dD])
-            Add_Database_Menu
-            Add_Database
+            Add_Database_Menu && Add_Database
             ;;
         [lL][iI][sS][tT])
             List_Database
@@ -151,11 +182,11 @@ Function_Database()
             Edit_Database
             ;;
         [eE][xX][iI][tT])
-            exit 1
+            return 0
             ;;
         *)
-            echo "Usage: lnmp database {add|list|del}"
-            exit 1
+            echo "Usage: lnmp database {add|list|edit|del}"
+            return 1
             ;;
     esac
 }
@@ -758,180 +789,243 @@ Del_VHost()
     fi
 }
 
+DB_Defaults_File=""
+
 Check_DB()
 {
-    if [[ -s /usr/local/mariadb/bin/mysql && -s /usr/local/mariadb/bin/mysqld_safe && -s /etc/my.cnf ]]; then
+    if [[ -x /usr/local/mariadb/bin/mysql && -x /usr/local/mariadb/bin/mysqld_safe && -s /etc/my.cnf ]]; then
         MySQL_Bin="/usr/local/mariadb/bin/mysql"
-        MySQL_Ver=`/usr/local/mariadb/bin/mysql_config --version`
+        MySQL_Ver=$(/usr/local/mariadb/bin/mysql_config --version 2>/dev/null || true)
     elif command -v mysql >/dev/null 2>&1 && command -v mysqld >/dev/null 2>&1 && [ -d /etc/mysql ]; then
         MySQL_Bin="$(command -v mysql)"
-        if command -v mysql_config >/dev/null 2>&1; then
-            MySQL_Ver="$(mysql_config --version)"
-        else
-            MySQL_Ver="$(${MySQL_Bin} --version | awk '{print $3}')"
-        fi
+        MySQL_Ver="$(${MySQL_Bin} --version 2>/dev/null | awk '{print $3}')"
     else
         MySQL_Bin="None"
+        MySQL_Ver=""
     fi
+}
+
+MySQL_Option_Escape()
+{
+    local value=$1
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    printf '%s' "${value}"
 }
 
 Make_TempMycnf()
 {
-    cat >~/.my.cnf<<EOF
-[client]
-user=root
-password='$1'
-EOF
-    chmod 600 ~/.my.cnf
+    local option_password
+    TempMycnf_Clean
+    DB_Defaults_File=$(mktemp "${TMPDIR:-/tmp}/lnmp-mysql-client.XXXXXX") || return 1
+    chmod 600 "${DB_Defaults_File}" || return 1
+    option_password=$(MySQL_Option_Escape "$1")
+    printf '[client]\nuser=root\npassword="%s"\nprotocol=socket\n' "${option_password}" > "${DB_Defaults_File}"
 }
 
 Verify_DB_Password()
 {
     Check_DB
-    status=1
-    while [ $status -eq 1 ]; do
-        Echo_Yellow "Enter current root password of Database (Password will not shown): "
-        read -s DB_Root_Password
+    if [ "${MySQL_Bin}" = "None" ]; then
+        Echo_Red "MySQL/MariaDB client was not found."
+        return 1
+    fi
+    while :; do
+        Echo_Yellow "Enter current root password of Database (Password will not be shown): "
+        IFS= read -r -s DB_Root_Password
         echo
-        Make_TempMycnf "${DB_Root_Password}"
-        Do_Query ""
-        status=$?
+        Make_TempMycnf "${DB_Root_Password}" || return 1
+        if Do_Query "SELECT 1;" >/dev/null 2>&1; then
+            echo "OK, database root password is correct."
+            return 0
+        fi
+        Echo_Red "Database root password is incorrect."
     done
-    echo "OK, MySQL root password correct."
 }
 
 Do_Query()
 {
-    echo "$1" >/tmp/.mysql.tmp
-    chmod 600 /tmp/.mysql.tmp
+    [ -n "${DB_Defaults_File}" ] && [ -r "${DB_Defaults_File}" ] || return 1
     Check_DB
-    ${MySQL_Bin} --defaults-file=~/.my.cnf </tmp/.mysql.tmp
-    return $?
+    [ "${MySQL_Bin}" != "None" ] || return 1
+    printf '%s\n' "$1" | "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket --batch
 }
 
 TempMycnf_Clean()
 {
-    if [ -s ~/.my.cnf ]; then
-        rm -f ~/.my.cnf
+    if [ -n "${DB_Defaults_File:-}" ] && [ -e "${DB_Defaults_File}" ]; then
+        rm -f -- "${DB_Defaults_File}"
     fi
-    if [ -s /tmp/.mysql.tmp ]; then
-        rm -f /tmp/.mysql.tmp
+    DB_Defaults_File=""
+}
+
+Validate_Database_Name()
+{
+    local value=$1
+    if [ ${#value} -gt 32 ]; then
+        Echo_Red "The shared database/user name must be 32 characters or fewer."
+        return 1
     fi
+    if [[ ! "${value}" =~ ^[A-Za-z0-9_]+$ ]]; then
+        Echo_Red "Use only letters, digits, and underscore in the database/user name."
+        return 1
+    fi
+    return 0
+}
+
+SQL_Escape_Literal()
+{
+    SQL_Escaped=${1//\'/\'\'}
+}
+
+DB_Server_Is_MySQL8()
+{
+    local server_version
+    server_version=$("${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket --batch --skip-column-names -e 'SELECT VERSION();' 2>/dev/null | head -n1)
+    [[ "${server_version}" =~ ^8\. ]]
 }
 
 Enter_Database_Name()
 {
-    while :;do
+    while :; do
         Echo_Yellow "Enter database name: "
-        read database_name
-        if [ "${database_name}" == "" ]; then
-            Echo_Red "Database Name can't be empty!"
-        else
-            break
+        IFS= read -r database_name
+        if [ -z "${database_name}" ]; then
+            Echo_Red "Database name cannot be empty."
+        elif Validate_Database_Name "${database_name}"; then
+            return 0
         fi
+    done
+}
+
+Read_Database_Password()
+{
+    local prompt=$1 confirm
+    while :; do
+        Echo_Yellow "${prompt}"
+        IFS= read -r -s mysql_password
+        echo
+        if [ -z "${mysql_password}" ]; then
+            Echo_Red "Password cannot be empty."
+            continue
+        fi
+        Echo_Yellow "Enter the password again: "
+        IFS= read -r -s confirm
+        echo
+        if [ "${mysql_password}" = "${confirm}" ]; then
+            return 0
+        fi
+        Echo_Red "Passwords do not match."
     done
 }
 
 Add_Database_Menu()
 {
-    Enter_Database_Name
-    echo "Your will create a database and MySQL user with same name: ${database_name}"
-    Echo_Yellow "Please enter password for mysql user ${database_name}: "
-    read mysql_password
-    echo "Your password: ${mysql_password} "
+    Enter_Database_Name || return 1
+    echo "A database and database user with the same name will be created: ${database_name}"
+    Read_Database_Password "Enter password for database user ${database_name}: "
 }
 
 Add_Database()
 {
-    if echo "${MySQL_Ver}" | grep -Eqi '^8.0.';then
-        cat >/tmp/.add_mysql.sql<<EOF
-CREATE USER '${database_name}'@'localhost' IDENTIFIED BY '${mysql_password}';
-CREATE USER '${database_name}'@'127.0.0.1' IDENTIFIED BY '${mysql_password}';
-GRANT USAGE ON *.* TO '${database_name}'@'localhost';
-GRANT USAGE ON *.* TO '${database_name}'@'127.0.0.1';
+    local sql_password
+    SQL_Escape_Literal "${mysql_password}"
+    sql_password=${SQL_Escaped}
+
+    if DB_Server_Is_MySQL8; then
+        "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket <<EOF
+SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES';
 CREATE DATABASE IF NOT EXISTS \`${database_name}\`;
+CREATE USER IF NOT EXISTS '${database_name}'@'localhost' IDENTIFIED BY '${sql_password}', '${database_name}'@'127.0.0.1' IDENTIFIED BY '${sql_password}';
+ALTER USER IF EXISTS '${database_name}'@'localhost' IDENTIFIED BY '${sql_password}', '${database_name}'@'127.0.0.1' IDENTIFIED BY '${sql_password}';
 GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'localhost';
 GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'127.0.0.1';
-FLUSH PRIVILEGES;
 EOF
-
     else
-        cat >/tmp/.add_mysql.sql<<EOF
-CREATE USER '${database_name}'@'localhost' IDENTIFIED BY '${mysql_password}';
-CREATE USER '${database_name}'@'127.0.0.1' IDENTIFIED BY '${mysql_password}';
-GRANT USAGE ON *.* TO '${database_name}'@'localhost' IDENTIFIED BY '${mysql_password}';
-GRANT USAGE ON *.* TO '${database_name}'@'127.0.0.1' IDENTIFIED BY '${mysql_password}';
+        "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket <<EOF
+SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES';
 CREATE DATABASE IF NOT EXISTS \`${database_name}\`;
-GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'localhost';
-GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'127.0.0.1';
-FLUSH PRIVILEGES;
+GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'localhost' IDENTIFIED BY '${sql_password}';
+GRANT ALL PRIVILEGES ON \`${database_name}\`.* TO '${database_name}'@'127.0.0.1' IDENTIFIED BY '${sql_password}';
 EOF
-
     fi
-    ${MySQL_Bin} --defaults-file=~/.my.cnf < /tmp/.add_mysql.sql
-    [ $? -eq 0 ] && echo "Add database Sucessfully." || echo "Add database failed!"
-    rm -f /tmp/.add_mysql.sql
+    local status=$?
+    if [ ${status} -eq 0 ]; then
+        echo "Database and user ${database_name} were created successfully."
+    else
+        Echo_Red "Failed to create database/user ${database_name}."
+    fi
+    return ${status}
 }
 
 List_Database()
 {
-    ${MySQL_Bin} --defaults-file=~/.my.cnf -e "SHOW DATABASES;"
-    [ $? -eq 0 ] && echo "List all databases Sucessfully." || echo "List all databases failed!"
+    "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket -e "SHOW DATABASES;"
 }
 
 Edit_Database()
 {
-    while :;do
+    local database_username database_username_passwd confirm sql_password existing_accounts status
+    while :; do
         Echo_Yellow "Enter database username: "
-        read database_username
-        if [ "${database_username}" == "" ]; then
-            Echo_Red "Database Username can't be empty!"
-        else
+        IFS= read -r database_username
+        if [ -z "${database_username}" ]; then
+            Echo_Red "Database username cannot be empty."
+        elif Validate_Database_Name "${database_username}"; then
             break
         fi
     done
-    while :;do
-        Echo_Yellow "Enter NEW Password: "
-        read database_username_passwd
-        if [ "${database_username_passwd}" == "" ]; then
-            Echo_Red "Database Password can't be empty!"
-        else
-            break
-        fi
+    while :; do
+        Echo_Yellow "Enter NEW password: "
+        IFS= read -r -s database_username_passwd
+        echo
+        [ -n "${database_username_passwd}" ] || { Echo_Red "Password cannot be empty."; continue; }
+        Echo_Yellow "Enter the NEW password again: "
+        IFS= read -r -s confirm
+        echo
+        [ "${database_username_passwd}" = "${confirm}" ] && break
+        Echo_Red "Passwords do not match."
     done
 
-    if echo "${MySQL_Ver}" | grep -Eqi '^5.7.';then
-        Do_Query "UPDATE mysql.user SET authentication_string=PASSWORD('${database_username_passwd}') WHERE User='${database_username}' AND Host IN ('localhost', '127.0.0.1', '::1');"
-    elif echo "${MySQL_Ver}" | grep -Eqi '^8.0.';then
-        Do_Query "SET PASSWORD FOR '${database_username}'@'127.0.0.1' = '${database_username_passwd}';"
-        Do_Query "SET PASSWORD FOR '${database_username}'@'localhost' = '${database_username_passwd}';"
-    else
-        Do_Query "UPDATE mysql.user SET Password=PASSWORD('${database_username_passwd}') WHERE User='${database_username}' AND Host IN ('localhost', '127.0.0.1', '::1');"
+    existing_accounts=$("${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket --batch --skip-column-names -e "SELECT COUNT(*) FROM mysql.user WHERE User='${database_username}' AND Host IN ('localhost','127.0.0.1');" 2>/dev/null) || return 1
+    if [ "${existing_accounts:-0}" -eq 0 ]; then
+        Echo_Red "Database user ${database_username} does not exist for localhost or 127.0.0.1."
+        return 1
     fi
-    [ $? -eq 0 ] && echo "Edit user password Sucessfully." || echo "Edit user password databases failed!"
-    Do_Query "FLUSH PRIVILEGES;"
+
+    SQL_Escape_Literal "${database_username_passwd}"
+    sql_password=${SQL_Escaped}
+    if DB_Server_Is_MySQL8; then
+        Do_Query "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES'; ALTER USER IF EXISTS '${database_username}'@'localhost' IDENTIFIED BY '${sql_password}', '${database_username}'@'127.0.0.1' IDENTIFIED BY '${sql_password}';"
+        status=$?
+    else
+        Do_Query "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES'; SET PASSWORD FOR '${database_username}'@'localhost' = PASSWORD('${sql_password}'); SET PASSWORD FOR '${database_username}'@'127.0.0.1' = PASSWORD('${sql_password}');"
+        status=$?
+    fi
+    [ ${status} -eq 0 ] && echo "Database user password updated successfully." || Echo_Red "Failed to update database user password."
+    return ${status}
 }
 
 Del_Database()
 {
-    List_Database
-    Enter_Database_Name
-    if [[ "${database_name}" == "information_schema" || "${database_name}" == "mysql" || "${database_name}" == "performance_schema" ]]; then
-        echo "MySQL System Database can't be delete!"
-        exit 1
-    fi
-    echo "Your will delete database and MySQL user with same name: ${database_name}"
-    echo "Sleep 10s, Press ctrl+c to cancel..."
+    List_Database || return 1
+    Enter_Database_Name || return 1
+    case "${database_name}" in
+        information_schema|mysql|performance_schema|sys)
+            Echo_Red "MySQL system databases cannot be deleted."
+            return 1
+            ;;
+    esac
+    echo "The database and matching users will be deleted: ${database_name}"
+    echo "Sleep 10s, press Ctrl+C to cancel..."
     Sleep_Sec 10
-    cat >/tmp/.del.mysql.sql<<EOF
-DROP USER '${database_name}'@'127.0.0.1';
-DROP USER '${database_name}'@'localhost';
-DROP DATABASE \`${database_name}\`;
-FLUSH PRIVILEGES;
+    "${MySQL_Bin}" --defaults-extra-file="${DB_Defaults_File}" --protocol=socket <<EOF
+DROP USER IF EXISTS '${database_name}'@'127.0.0.1', '${database_name}'@'localhost';
+DROP DATABASE IF EXISTS \`${database_name}\`;
 EOF
-    ${MySQL_Bin} --defaults-file=~/.my.cnf < /tmp/.del.mysql.sql
-    [ $? -eq 0 ] && echo "Delete database: ${database_name} Sucessfully." || echo "Delete database: ${database_name} failed!"
-    rm -f /tmp/.del.mysql.sql
+    local status=$?
+    [ ${status} -eq 0 ] && echo "Database ${database_name} was deleted successfully." || Echo_Red "Failed to delete database ${database_name}."
+    return ${status}
 }
 
 Enter_Ftp_Name()
@@ -1313,12 +1407,16 @@ Create_SSL_Config()
         openssl dhparam -out /usr/local/nginx/conf/ssl/dhparam.pem 2048
     fi
 
+    nginx_http2_config=$(Nginx_HTTP2_Listen_Config) || {
+        echo "Error: unable to determine the compatible Nginx HTTP/2 syntax." >&2
+        return 1
+    }
+
     cat >>"/usr/local/nginx/conf/vhost/${domain}.conf"<<EOF
 
 server
     {
-        listen 443 ssl http2;
-        #listen [::]:443 ssl http2;
+${nginx_http2_config}
         server_name ${domain} ${moredomain};
         index index.html index.htm index.php default.html default.htm default.php;
         root  ${vhostdir};
@@ -1370,7 +1468,7 @@ EOF
     fi
 
     if [ "${enable_ipv6}" == "y" ]; then
-        sed -i 's/#listen \[::\]:443 ssl http2;/listen \[::\]:443 ssl http2;/g' /usr/local/nginx/conf/vhost/${domain}.conf
+        Enable_Nginx_SSL_IPv6 "/usr/local/nginx/conf/vhost/${domain}.conf"
     fi
 
     echo "Test Nginx configure file......"
@@ -1667,9 +1765,11 @@ case "${arg1}" in
         Function_Vhost ${arg2}
         ;;
     database)
-        Verify_DB_Password
-        Function_Database ${arg2}
+        Verify_DB_Password || exit 1
+        Function_Database "${arg2}"
+        db_status=$?
         TempMycnf_Clean
+        exit ${db_status}
         ;;
     ftp)
         Check_Pureftpd
