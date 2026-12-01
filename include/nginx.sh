@@ -2,30 +2,19 @@
 
 Install_Nginx_Openssl()
 {
-    if [ "${Enable_Nginx_Openssl}" = 'y' ]; then
-        if [ ! -n "${Nginx_Version}" ]; then
-            Nginx_Version=$(echo ${Nginx_Ver} | sed "s/nginx-//")
-        fi
-        Nginx_Ver_Com=$(${cur_dir}/include/version_compare 1.13.0 ${Nginx_Version})
-        if [[ "${Nginx_Ver_Com}" == "0" ||  "${Nginx_Ver_Com}" == "1" ]]; then
-            Download_Files https://www.openssl.org/source/old/1.0.2/${Openssl_Ver}.tar.gz ${Openssl_Ver}.tar.gz
-            [[ -d "${Openssl_Ver}" ]] && rm -rf ${Openssl_Ver}
-            tar zxf ${Openssl_Ver}.tar.gz
-            Nginx_With_Openssl="--with-openssl=${cur_dir}/src/${Openssl_Ver}"
-        else
-            Download_Files https://www.openssl.org/source/${Openssl_New_Ver}.tar.gz ${Openssl_New_Ver}.tar.gz
-            if [ $? -ne 0 ]; then
-                Download_Files https://www.openssl.org/source/${Openssl_New_Ver}.tar.gz ${Openssl_New_Ver}.tar.gz
-                if [ $? -ne 0 ]; then
-                    Echo_Red "Error! Unable to download ${Openssl_New_Ver}."
-                    exit 1
-                fi
-            fi
-            [[ -d "${Openssl_New_Ver}" ]] && rm -rf ${Openssl_New_Ver}
-            tar zxf ${Openssl_New_Ver}.tar.gz
-            Nginx_With_Openssl="--with-openssl=${cur_dir}/src/${Openssl_New_Ver}"
-        fi
+    Nginx_With_Openssl=""
+    [ "${Enable_Nginx_Openssl}" = 'y' ] || return 0
+
+    local openssl_source="${Openssl_New_Ver}"
+    cd "${cur_dir}/src" || return 1
+    if "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.13.0 le; then
+        openssl_source="${Openssl_Ver}"
+        Download_Files https://www.openssl.org/source/old/1.0.2/${Openssl_Ver}.tar.gz "${Openssl_Ver}.tar.gz" || return 1
+    else
+        Download_Files https://www.openssl.org/source/${Openssl_New_Ver}.tar.gz "${Openssl_New_Ver}.tar.gz" || return 1
     fi
+    Tar_Cd "${openssl_source}.tar.gz" "${openssl_source}" || return 1
+    Nginx_With_Openssl="--with-openssl=${cur_dir}/src/${openssl_source}"
 }
 
 Install_Nginx_Lua()
@@ -33,18 +22,18 @@ Install_Nginx_Lua()
     if [ "${Enable_Nginx_Lua}" = 'y' ]; then
         echo "Installing Lua for Nginx..."
         cd ${cur_dir}/src
-        Download_Files https://github.com/openresty/luajit2/archive/refs/tags/v${Luajit_Ver#luajit2-}.tar.gz ${Luajit_Ver}.tar.gz
-        Download_Files https://github.com/openresty/lua-nginx-module/archive/refs/tags/v${LuaNginxModule#lua-nginx-module-}.tar.gz ${LuaNginxModule}.tar.gz
-        Download_Files https://github.com/vision5/ngx_devel_kit/archive/refs/tags/v${NgxDevelKit#ngx_devel_kit-}.tar.gz ${NgxDevelKit}.tar.gz
-        Download_Files https://github.com/openresty/lua-resty-core/archive/refs/tags/v${LuaRestyCore#lua-resty-core-}.tar.gz ${LuaRestyCore}.tar.gz
-        Download_Files https://github.com/openresty/lua-resty-lrucache/archive/refs/tags/v${LuaRestyLrucache#lua-resty-lrucache-}.tar.gz ${LuaRestyLrucache}.tar.gz
+        Download_Files https://github.com/openresty/luajit2/archive/refs/tags/v${Luajit_Ver#luajit2-}.tar.gz ${Luajit_Ver}.tar.gz || return 1
+        Download_Files https://github.com/openresty/lua-nginx-module/archive/refs/tags/v${LuaNginxModule#lua-nginx-module-}.tar.gz ${LuaNginxModule}.tar.gz || return 1
+        Download_Files https://github.com/vision5/ngx_devel_kit/archive/refs/tags/v${NgxDevelKit#ngx_devel_kit-}.tar.gz ${NgxDevelKit}.tar.gz || return 1
+        Download_Files https://github.com/openresty/lua-resty-core/archive/refs/tags/v${LuaRestyCore#lua-resty-core-}.tar.gz ${LuaRestyCore}.tar.gz || return 1
+        Download_Files https://github.com/openresty/lua-resty-lrucache/archive/refs/tags/v${LuaRestyLrucache#lua-resty-lrucache-}.tar.gz ${LuaRestyLrucache}.tar.gz || return 1
 
         Echo_Blue "[+] Installing ${Luajit_Ver}... "
-        tar zxf ${LuaNginxModule}.tar.gz
-        tar zxf ${NgxDevelKit}.tar.gz
-        Tar_Cd ${Luajit_Ver}.tar.gz ${Luajit_Ver}
-        make
-        make install PREFIX=/usr/local/luajit
+        tar zxf ${LuaNginxModule}.tar.gz || return 1
+        tar zxf ${NgxDevelKit}.tar.gz || return 1
+        Tar_Cd ${Luajit_Ver}.tar.gz ${Luajit_Ver} || return 1
+        make || return 1
+        make install PREFIX=/usr/local/luajit || return 1
         cd ${cur_dir}/src
         rm -rf ${cur_dir}/src/${Luajit_Ver}
 
@@ -65,26 +54,14 @@ EOF
 
         source /etc/profile.d/luajit.sh
 
-        Tar_Cd ${LuaRestyCore}.tar.gz ${LuaRestyCore}
-        make install PREFIX=/usr/local/nginx
+        Tar_Cd ${LuaRestyCore}.tar.gz ${LuaRestyCore} || return 1
+        make install PREFIX=/usr/local/nginx || return 1
         cd -
-        Tar_Cd ${LuaRestyLrucache}.tar.gz ${LuaRestyLrucache}
-        make install PREFIX=/usr/local/nginx
+        Tar_Cd ${LuaRestyLrucache}.tar.gz ${LuaRestyLrucache} || return 1
+        make install PREFIX=/usr/local/nginx || return 1
         cd -
 
-        Nginx_Ver_Com=$(${cur_dir}/include/version_compare 1.21.5 ${Nginx_Version})
-        if [[  "${Nginx_Ver_Com}" == "1" ]]; then
-            Nginx_Module_Lua="--with-ld-opt=-Wl,-rpath,/usr/local/luajit/lib --add-module=${cur_dir}/src/${LuaNginxModule} --add-module=${cur_dir}/src/${NgxDevelKit}"
-        else
-            if [ "${Nginx_With_Pcre}" = "" ]; then
-                Nginx_Module_Lua="--with-ld-opt=-Wl,-rpath,/usr/local/luajit/lib --add-module=${cur_dir}/src/${LuaNginxModule} --add-module=${cur_dir}/src/${NgxDevelKit} --with-pcre=${cur_dir}/src/${Pcre_Ver} --with-pcre-jit"
-                cd ${cur_dir}/src
-                Download_Files https://github.com/PCRE2Project/pcre1/releases/download/pcre-8.45/${Pcre_Ver}.tar.bz2 ${Pcre_Ver}.tar.bz2
-                Tar_Cd ${Pcre_Ver}.tar.bz2
-            else
-                Nginx_Module_Lua="--with-ld-opt=-Wl,-rpath,/usr/local/luajit/lib --add-module=${cur_dir}/src/${LuaNginxModule} --add-module=${cur_dir}/src/${NgxDevelKit}"
-            fi
-        fi
+        Nginx_Module_Lua="--with-ld-opt=-Wl,-rpath,/usr/local/luajit/lib --add-module=${cur_dir}/src/${LuaNginxModule} --add-module=${cur_dir}/src/${NgxDevelKit}"
     fi
 }
 
@@ -93,11 +70,52 @@ Install_Ngx_FancyIndex()
     if [ "${Enable_Ngx_FancyIndex}" = 'y' ]; then
         echo "Installing Ngx FancyIndex for Nginx..."
         cd ${cur_dir}/src
-        Download_Files https://github.com/aperezdc/ngx-fancyindex/archive/refs/tags/v${NgxFancyIndex_Ver#ngx-fancyindex-}.tar.gz ${NgxFancyIndex_Ver}.tar.gz
+        Download_Files https://github.com/aperezdc/ngx-fancyindex/archive/refs/tags/v${NgxFancyIndex_Ver#ngx-fancyindex-}.tar.gz ${NgxFancyIndex_Ver}.tar.gz || return 1
 
-        Tar_Cd ${NgxFancyIndex_Ver}.tar.gz
+        Tar_Cd ${NgxFancyIndex_Ver}.tar.gz || return 1
         Ngx_FancyIndex="--add-module=${cur_dir}/src/${NgxFancyIndex_Ver}"
     fi
+}
+
+Configure_Nginx()
+{
+    local -a protocol_options
+    if "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.9.5 ge; then
+        protocol_options=(--with-http_v2_module --with-stream)
+        if "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.11.5 ge; then
+            protocol_options+=(--with-stream_ssl_module --with-stream_ssl_preread_module)
+        fi
+        if "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.25.0 ge; then
+            protocol_options+=(--with-http_v3_module)
+        fi
+    else
+        protocol_options=(--with-http_spdy_module --with-ipv6)
+    fi
+
+    ./configure --user=www --group=www --prefix=/usr/local/nginx \
+        --with-http_stub_status_module --with-http_ssl_module --with-http_gzip_static_module \
+        --with-http_sub_module --with-http_realip_module "${protocol_options[@]}" \
+        ${Nginx_With_Openssl} ${Nginx_With_Pcre} ${Nginx_Module_Lua} ${NginxMAOpt} ${Ngx_FancyIndex} ${Nginx_Modules_Options}
+}
+
+Prepare_Nginx_Build()
+{
+    Install_Nginx_Openssl || return 1
+    Install_Pcre || return 1
+    Install_Nginx_Lua || return 1
+    Install_Ngx_FancyIndex || return 1
+    Tar_Cd "nginx-${Nginx_Version}.tar.gz" "nginx-${Nginx_Version}" || return 1
+
+    if "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.14.2 lt; then
+        if [[ "${DISTRO}" = Fedora && "${Fedora_Version}" -ge 28 ]]; then
+            patch -p1 < "${cur_dir}/src/patch/nginx-libxcrypt.patch" || return 1
+        fi
+        if gcc -dumpversion | grep -q '^8'; then
+            patch -p1 < "${cur_dir}/src/patch/nginx-gcc8.patch" || return 1
+        fi
+    fi
+
+    Configure_Nginx
 }
 
 Install_Nginx()
@@ -106,26 +124,9 @@ Install_Nginx()
     groupadd www
     useradd -s /sbin/nologin -g www www
 
-    cd ${cur_dir}/src
-    Install_Nginx_Openssl
-    Install_Nginx_Lua
-    Install_Ngx_FancyIndex
-    Tar_Cd ${Nginx_Ver}.tar.gz ${Nginx_Ver}
-    if [[ "${DISTRO}" = "Fedora" && ${Fedora_Version} -ge 28 ]]; then
-        patch -p1 < ${cur_dir}/src/patch/nginx-libxcrypt.patch
-    fi
-    Nginx_Ver_Com=$(${cur_dir}/include/version_compare 1.14.2 ${Nginx_Version})
-    if gcc -dumpversion|grep -q "^[8]" && [ "${Nginx_Ver_Com}" == "1" ]; then
-        patch -p1 < ${cur_dir}/src/patch/nginx-gcc8.patch
-    fi
-    Nginx_Ver_Com=$(${cur_dir}/include/version_compare 1.9.4 ${Nginx_Version})
-    if [[ "${Nginx_Ver_Com}" == "0" ||  "${Nginx_Ver_Com}" == "1" ]]; then
-        ./configure --user=www --group=www --prefix=/usr/local/nginx --with-http_stub_status_module --with-http_ssl_module --with-http_spdy_module --with-http_gzip_static_module --with-ipv6 --with-http_sub_module --with-http_realip_module ${Nginx_With_Openssl} ${Nginx_With_Pcre} ${Nginx_Module_Lua} ${NginxMAOpt} ${Ngx_FancyIndex} ${Nginx_Modules_Options}
-    else
-        ./configure --user=www --group=www --prefix=/usr/local/nginx --with-http_stub_status_module --with-http_ssl_module --with-http_v2_module --with-http_v3_module --with-http_gzip_static_module --with-http_sub_module --with-stream --with-stream_ssl_module --with-stream_ssl_preread_module --with-http_realip_module ${Nginx_With_Openssl} ${Nginx_With_Pcre} ${Nginx_Module_Lua} ${NginxMAOpt} ${Ngx_FancyIndex} ${Nginx_Modules_Options}
-    fi
-    Make_Install
-    cd ../
+    Nginx_Version="${Nginx_Ver#nginx-}"
+    Prepare_Nginx_Build || return 1
+    Make_Install || return 1
 
     ln -sf /usr/local/nginx/sbin/nginx /usr/bin/nginx
 

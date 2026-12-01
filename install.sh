@@ -79,10 +79,9 @@ Init_Install()
         Deb_Dependent
     fi
     Disable_Selinux
-    Check_Download
+    Check_Download || return 1
     Install_Libiconv
     Install_Freetype
-    Install_Pcre
     Install_Icu4c
     if [ "${SelectMalloc}" = "2" ]; then
         Install_Jemalloc
@@ -116,7 +115,7 @@ Init_Install()
     fi
     TempMycnf_Clean
     Clean_DB_Src_Dir
-    Check_PHP_Option
+    Check_PHP_Option || return 1
 }
 
 Install_PHP()
@@ -148,22 +147,18 @@ Install_PHP()
         Install_PHP_81
     elif [ "${PHPSelect}" = "13" ]; then
         Install_PHP_82
-    elif [ "${PHPSelect}" = "14" ]; then
-        Install_PHP_83
-    elif [ "${PHPSelect}" = "15" ]; then
-        Install_PHP_84
-    elif [ "${PHPSelect}" = "16" ]; then
-        Install_PHP_85
+    elif [[ "${PHPSelect}" =~ ^1[4-7]$ ]]; then
+        Install_PHP_8 || return 1
     fi
     Clean_PHP_Src_Dir
 }
 
 LNMP_Stack()
 {
-    Init_Install
-    Install_PHP
+    Init_Install || return 1
+    Install_PHP || return 1
     LNMP_PHP_Opt
-    Install_Nginx
+    Install_Nginx || return 1
     Creat_PHP_Tools
     Add_Iptables_Rules
     Add_LNMP_Startup
@@ -172,15 +167,15 @@ LNMP_Stack()
 
 LNMPA_Stack()
 {
-    Apache_Selection
-    Init_Install
+    Apache_Selection || return 1
+    Init_Install || return 1
     if [ "${ApacheSelect}" = "1" ]; then
         Install_Apache_22
     else
         Install_Apache_24
     fi
-    Install_PHP
-    Install_Nginx
+    Install_PHP || return 1
+    Install_Nginx || return 1
     Creat_PHP_Tools
     Add_Iptables_Rules
     Add_LNMPA_Startup
@@ -189,14 +184,14 @@ LNMPA_Stack()
 
 LAMP_Stack()
 {
-    Apache_Selection
-    Init_Install
+    Apache_Selection || return 1
+    Init_Install || return 1
     if [ "${ApacheSelect}" = "1" ]; then
         Install_Apache_22
     else
         Install_Apache_24
     fi
-    Install_PHP
+    Install_PHP || return 1
     Creat_PHP_Tools
     Add_Iptables_Rules
     Add_LAMP_Startup

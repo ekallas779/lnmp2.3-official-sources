@@ -29,6 +29,16 @@ Install_Opcache()
 
     Addons_Get_PHP_Ext_Dir
     zend_ext="${zend_ext_dir}opcache.so"
+    local builtin=n
+    local loader='zend_extension="opcache.so"'
+    if [[ "${Cur_PHP_Version}" = 8.[56].* ]]; then
+        if ! "${PHP_Path}/bin/php" -n -m | grep -Fxq 'Zend OPcache'; then
+            Echo_Red "Built-in OPcache could not be verified."
+            return 1
+        fi
+        builtin=y
+        loader=''
+    fi
     if echo "${Cur_PHP_Version}" | grep -Eqi '^5.[234].'; then
         if [ -s "${zend_ext}" ]; then
             rm -f "${zend_ext}"
@@ -63,12 +73,12 @@ EOF
     elif echo "${Cur_PHP_Version}" | grep -Eqi '^8.'; then
         cat >${PHP_Path}/conf.d/004-opcache.ini<<EOF
 [Zend Opcache]
-zend_extension="opcache.so"
+${loader}
+opcache.enable=1
 opcache.memory_consumption=128
 opcache.interned_strings_buffer=8
 opcache.max_accelerated_files=4000
 opcache.revalidate_freq=60
-opcache.fast_shutdown=1
 opcache.enable_cli=1
 
 opcache.jit = 1255
@@ -85,7 +95,7 @@ EOF
     echo "Copy Opcache Control Panel..."
     \cp ${cur_dir}/conf/ocp.php ${Default_Website_Dir}/ocp.php
     Restart_PHP
-    if [ -s "${zend_ext}" ]; then
+    if [[ "$builtin" = y || -s "${zend_ext}" ]]; then
         Echo_Green "====== Opcache install completed ======"
         Echo_Green "Opcache installed successfully, enjoy it!"
         exit 0
@@ -100,7 +110,12 @@ Uninstall_Opcache()
 {
     echo "You will uninstall opcache..."
     Press_Start
-    rm -f ${PHP_Path}/conf.d/004-opcache.ini
+    Addons_Get_PHP_Ext_Dir
+    if [[ "${Cur_PHP_Version}" = 8.[56].* ]]; then
+        printf 'opcache.enable=0\n' > "${PHP_Path}/conf.d/004-opcache.ini" || return 1
+    else
+        rm -f "${PHP_Path}/conf.d/004-opcache.ini"
+    fi
     Restart_PHP
-    Echo_Green "Uninstall Opcache completed."
+    Echo_Green "OPcache disabled."
 }

@@ -135,6 +135,11 @@ PHP_with_Imap()
     if [ "${Enable_PHP_Imap}" = "n" ]; then
         with_imap=''
     else
+        local target_version="${php_version:-${Php_Ver#php-}}"
+        if "${cur_dir}/include/version_compare" "$target_version" 8.4.0 ge; then
+            Echo_Red "PHP 8.4+ moved IMAP to PECL. Set Enable_PHP_Imap=n before compiling PHP."
+            return 1
+        fi
         if [ "$PM" = "yum" ]; then
             if [ "${DISTRO}" = "Oracle" ]; then
                 yum -y install oracle-epel-release
@@ -184,7 +189,7 @@ Check_PHP_Option()
     PHP_with_Ldap
     PHP_with_Bz2
     PHP_with_Sodium
-    PHP_with_Imap
+    PHP_with_Imap || return 1
     PHP_with_Intl
     PHP_Buildin_Option="${with_exif} ${with_ldap} ${with_bz2} ${with_sodium} ${with_imap} ${with_icu_dir}"
 }
@@ -1143,18 +1148,38 @@ EOF
 fi
 }
 
-Install_PHP_83()
+Configure_PHP_8()
+{
+    local prefix=$1
+    local version=$2
+    local stack=$3
+    local -a sapi_options opcache_options=()
+    if [ "$stack" = "lnmp" ]; then
+        sapi_options=(--enable-fpm --with-fpm-user=www --with-fpm-group=www)
+    else
+        sapi_options=(--with-apxs2=/usr/local/apache/bin/apxs)
+    fi
+    if [[ "$version" = 8.[34].* ]]; then
+        opcache_options=(--enable-opcache)
+    fi
+
+    PKG_CONFIG_PATH="/usr/local/freetype/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+        ./configure --prefix="$prefix" --with-config-file-path="$prefix/etc" \
+        --with-config-file-scan-dir="$prefix/conf.d" "${sapi_options[@]}" \
+        --with-mysqli --with-pdo-mysql --with-iconv --enable-gd --with-freetype --with-jpeg \
+        --with-zlib --enable-bcmath --enable-shmop --enable-sysvsem ${with_curl} \
+        --enable-mbstring --enable-intl --enable-pcntl --enable-ftp ${with_openssl} \
+        --enable-sockets --with-zip --enable-soap --with-gettext ${with_fileinfo} \
+        "${opcache_options[@]}" --with-xsl --with-pear --with-webp ${PHP_Buildin_Option} ${PHP_Modules_Options}
+}
+
+Install_PHP_8()
 {
     Install_Libzip
     Echo_Blue "[+] Installing ${Php_Ver}"
-    Tar_Cd ${Php_Ver}.tar.bz2 ${Php_Ver}
-    if [ "${Stack}" = "lnmp" ]; then
-        ./configure --prefix=/usr/local/php --with-config-file-path=/usr/local/php/etc --with-config-file-scan-dir=/usr/local/php/conf.d --enable-fpm --with-fpm-user=www --with-fpm-group=www --enable-mysqlnd --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd --with-iconv=/usr/local --with-freetype=/usr/local/freetype --with-jpeg --with-zlib --enable-xml --disable-rpath --enable-bcmath --enable-shmop --enable-sysvsem ${with_curl} --enable-mbregex --enable-mbstring --enable-intl --enable-pcntl --enable-ftp --enable-gd ${with_openssl} --enable-pcntl --enable-sockets --with-zip --enable-soap --with-gettext ${with_fileinfo} --enable-opcache --with-xsl --with-pear --with-webp ${PHP_Buildin_Option} ${PHP_Modules_Options}
-    else
-        ./configure --prefix=/usr/local/php --with-config-file-path=/usr/local/php/etc --with-config-file-scan-dir=/usr/local/php/conf.d --with-apxs2=/usr/local/apache/bin/apxs --with-mysqli=mysqlnd --with-pdo-mysql=mysqlnd --with-iconv=/usr/local --with-freetype=/usr/local/freetype --with-jpeg --with-zlib --enable-xml --disable-rpath --enable-bcmath --enable-shmop --enable-sysvsem ${with_curl} --enable-mbregex --enable-mbstring --enable-intl --enable-pcntl --enable-ftp --enable-gd ${with_openssl} --enable-pcntl --enable-sockets --with-zip --enable-soap --with-gettext ${with_fileinfo} --enable-opcache --with-xsl --with-pear --with-webp ${PHP_Buildin_Option} ${PHP_Modules_Options}
-    fi
-
-    PHP_Make_Install
+    Tar_Cd "${Php_Ver}.tar.bz2" "${Php_Ver}" || return 1
+    Configure_PHP_8 /usr/local/php "${Php_Ver#php-}" "${Stack}" || return 1
+    Make_Install || return 1
 
     Ln_PHP_Bin
 
@@ -1209,16 +1234,6 @@ EOF
     \cp ${cur_dir}/init.d/php-fpm.service /etc/systemd/system/php-fpm.service
     chmod +x /etc/init.d/php-fpm
 fi
-}
-
-Install_PHP_84()
-{
-    Install_PHP_83
-}
-
-Install_PHP_85()
-{
-    Install_PHP_83
 }
 
 LNMP_PHP_Opt()

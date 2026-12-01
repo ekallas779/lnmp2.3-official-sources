@@ -25,7 +25,7 @@ Download this hardened archive from the trusted location where you obtained it, 
 
 以下操作需在lnmp安装包目录下执行，如lnmp2.3
 
-LNMP 2.3 官方源加固版默认选择 MySQL 8.4 LTS 与 PHP 8.3，可选 PHP 8.4/8.5、MariaDB 11.4/11.8 LTS、OpenSSL 3.x、Nginx 1.30、Apache 2.4.67、phpMyAdmin 5.2.3 等版本；SSL模板默认启用 TLSv1.2/TLSv1.3。所有源码下载必须使用 HTTPS 和允许清单中的官方来源；如 src/checksums.sha256 中存在对应条目，还会执行 SHA-256 校验。可运行 bash tools/audit_official_sources.sh 检查下载策略和脚本语法。
+LNMP 2.3 官方源加固版默认选择 MySQL 8.4 LTS、PHP 8.6.0 与 Nginx 1.31.10，可选 PHP 8.2/8.3/8.4/8.5、MariaDB 11.4/11.8 LTS、OpenSSL 3.5、Apache 2.4.67、phpMyAdmin 5.2.3 等版本；SSL模板默认启用 TLSv1.2/TLSv1.3。所有源码下载必须使用 HTTPS 和允许清单中的官方来源；如 src/checksums.sha256 中存在对应条目，还会执行 SHA-256 校验。可运行 bash tools/audit_official_sources.sh 检查下载策略和脚本语法。
 
 自定义参数
 lnmp.conf配置文件，可以修改网站/数据库目录及添加nginx模块和php编译参数；本加固版不允许自定义下载镜像或关闭 TLS 校验。不论安装升级都会调用该文件里的设置，如修改默认参数建议先备份；
@@ -37,11 +37,11 @@ FTP服务器
 升级脚本：
 执行： ./upgrade.sh  按提示进行选择
 也可以直接带参数：./upgrade.sh {nginx|mysql|mariadb|php|phpa|mphp|m2m|phpmyadmin}
-* 参数: nginx   可升级至任意Nginx版本。
+* 参数: nginx   默认升级到主线版 1.31.10。需要稳定分支时可输入 1.30.8。
 * 参数: mysql   可升级至任意MySQL版本，MySQL升级风险较大，虽然会自动备份数据，依然建议自行再备份一下。
 * 参数: mariadb 可升级已安装的Mariadb，虽然会自动备份数据，依然建议自行再备份一下。
 * 参数: m2m     可从MySQL升级至Mariadb，虽然会自动备份数据，依然建议自行再备份一下。
-* 参数: php     仅适用于LNMP，可升级至大部分PHP版本。
+* 参数: php     升级 LNMP 的主 PHP，默认选择 8.6.0。
 * 参数: phpa    可升级LNMPA/LAMP的PHP至大部分版本。
 * 参数: mphp    多PHP版本升级工具，只支持7.2.x-7.2.x类似小版本升级，大版本直接新装即可；
 * 参数: phpmyadmin    可升级phpMyadmin。
