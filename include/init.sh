@@ -445,7 +445,7 @@ Check_Download()
         Download_Files https://github.com/libunwind/libunwind/releases/download/v1.2.1/${Libunwind_Ver}.tar.gz ${Libunwind_Ver}.tar.gz
     fi
     if [ "${Stack}" != "lamp" ]; then
-        Download_Files https://nginx.org/download/${Nginx_Ver}.tar.gz ${Nginx_Ver}.tar.gz
+        Download_Files https://nginx.org/download/${Nginx_Ver}.tar.gz ${Nginx_Ver}.tar.gz || return 1
     fi
     if [ "${DBSelect}" = "11" ]; then
         Download_Files "https://dev.mysql.com/get/mysql-apt-config_${Mysql_Apt_Config_Ver}_all.deb" "mysql-apt-config_${Mysql_Apt_Config_Ver}_all.deb" || exit 1
@@ -463,7 +463,7 @@ Check_Download()
             Download_Files https://archive.mariadb.org/${Mariadb_Ver}/source/${Mariadb_Ver}.tar.gz ${Mariadb_Ver}.tar.gz || exit 1
         fi
     fi
-    Download_Files https://www.php.net/distributions/${Php_Ver}.tar.bz2 ${Php_Ver}.tar.bz2
+    Download_Files https://www.php.net/distributions/${Php_Ver}.tar.bz2 ${Php_Ver}.tar.bz2 || return 1
     if [ ${PHPSelect} = "1" ]; then
         Echo_Red "PHP 5.2 FPM patch download removed; PHP 5.2 is unsupported."
     fi
@@ -484,6 +484,7 @@ Make_Install()
     if [ $? -ne 0 ]; then
         make
     fi
+    [ $? -eq 0 ] || return 1
     make install
 }
 
@@ -568,13 +569,17 @@ Install_Curl()
 
 Install_Pcre()
 {
-    if ! command -v pcre-config >/dev/null 2>&1 || pcre-config --version | grep -vEqi '^8.'; then
-        Echo_Blue "[+] Installing ${Pcre_Ver}"
-        cd ${cur_dir}/src
-        Download_Files https://github.com/PCRE2Project/pcre1/releases/download/pcre-8.45/${Pcre_Ver}.tar.bz2 ${Pcre_Ver}.tar.bz2
-        Tar_Cd ${Pcre_Ver}.tar.bz2
-        Nginx_With_Pcre="--with-pcre=${cur_dir}/src/${Pcre_Ver} --with-pcre-jit"
+    Nginx_With_Pcre=""
+    if ! "${cur_dir}/include/version_compare" "${Nginx_Version}" 1.21.5 ge; then
+        # Older releases can link against the distribution's PCRE1 package.
+        return 0
     fi
+
+    Echo_Blue "[+] Preparing ${Pcre_Ver} for Nginx"
+    cd "${cur_dir}/src" || return 1
+    Download_Files https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${Pcre_Ver#pcre2-}/${Pcre_Ver}.tar.bz2 "${Pcre_Ver}.tar.bz2" || return 1
+    Tar_Cd "${Pcre_Ver}.tar.bz2" "${Pcre_Ver}" || return 1
+    Nginx_With_Pcre="--with-pcre=${cur_dir}/src/${Pcre_Ver} --with-pcre-jit"
 }
 
 Install_Jemalloc()

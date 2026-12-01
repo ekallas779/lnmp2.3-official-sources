@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
 DB_Info=('MySQL removed' 'MySQL removed' 'MySQL removed' 'MySQL removed' 'MySQL removed' 'MariaDB 5.5.68' 'MariaDB 10.4.33' 'MariaDB 10.5.24' 'MariaDB 10.6.25' 'MariaDB 10.11.16' 'MySQL 8.4 LTS via official MySQL APT repository' 'MariaDB 11.4.10 LTS' 'MariaDB 11.8.6 LTS')
-PHP_Info=('PHP 5.2.17' 'PHP 5.3.29' 'PHP 5.4.45' 'PHP 5.5.38' 'PHP 5.6.40' 'PHP 7.0.33' 'PHP 7.1.33' 'PHP 7.2.34' 'PHP 7.3.33' 'PHP 7.4.33' 'PHP 8.0.30' 'PHP 8.1.34' 'PHP 8.2.30' 'PHP 8.3.30' 'PHP 8.4.20' 'PHP 8.5.5')
+PHP_Info=('PHP 5.2.17' 'PHP 5.3.29' 'PHP 5.4.45' 'PHP 5.5.38' 'PHP 5.6.40' 'PHP 7.0.33' 'PHP 7.1.33' 'PHP 7.2.34' 'PHP 7.3.33' 'PHP 7.4.33' 'PHP 8.0.30' 'PHP 8.1.34' 'PHP 8.2.36' 'PHP 8.3.37' 'PHP 8.4.28' 'PHP 8.5.13' 'PHP 8.6.0')
+PHP_Default_Select=17
 Apache_Info=('Apache 2.2.34' 'Apache 2.4.67')
 
 Database_Selection()
@@ -103,29 +104,19 @@ Database_Selection()
 
 PHP_Selection()
 {
-#which PHP Version do you want to install?
-    if [ -z ${PHPSelect} ]; then
+    if [ -z "${PHPSelect}" ]; then
         echo "==========================="
-
-        PHPSelect="14"
-        Echo_Yellow "You have 16 options for your PHP install."
+        Echo_Yellow "Select the PHP version to install."
         echo "1: PHP 5.2 removed (no verified official PHP-FPM patch source)"
-        echo "2: Install ${PHP_Info[1]}"
-        echo "3: Install ${PHP_Info[2]}"
-        echo "4: Install ${PHP_Info[3]}"
-        echo "5: Install ${PHP_Info[4]} (Legacy)"
-        echo "6: Install ${PHP_Info[5]}"
-        echo "7: Install ${PHP_Info[6]}"
-        echo "8: Install ${PHP_Info[7]}"
-        echo "9: Install ${PHP_Info[8]}"
-        echo "10: Install ${PHP_Info[9]}"
-        echo "11: Install ${PHP_Info[10]}"
-        echo "12: Install ${PHP_Info[11]}"
-        echo "13: Install ${PHP_Info[12]}"
-        echo "14: Install ${PHP_Info[13]} (Default)"
-        echo "15: Install ${PHP_Info[14]}"
-        echo "16: Install ${PHP_Info[15]}"
-        read -p "Enter your choice (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16): " PHPSelect
+        local choice
+        for ((choice=2; choice<=${#PHP_Info[@]}; choice++)); do
+            if [ "$choice" = "$PHP_Default_Select" ]; then
+                echo "$choice: Install ${PHP_Info[choice-1]} (Default)"
+            else
+                echo "$choice: Install ${PHP_Info[choice-1]}"
+            fi
+        done
+        read -r -p "Enter your choice (2-${#PHP_Info[@]}, default ${PHP_Default_Select}): " PHPSelect
     fi
 
     case "${PHPSelect}" in
@@ -133,55 +124,12 @@ PHP_Selection()
         Echo_Red "PHP 5.2 installation was removed because its required PHP-FPM patch has no verified official source."
         exit 1
         ;;
-    2)
-        echo "You will install ${PHP_Info[1]}"
-        ;;
-    3)
-        echo "You will Install ${PHP_Info[2]}"
-        ;;
-    4)
-        echo "You will install ${PHP_Info[3]}"
-        ;;
-    5)
-        echo "You will install ${PHP_Info[4]}"
-        ;;
-    6)
-        echo "You will install ${PHP_Info[5]}"
-        ;;
-    7)
-        echo "You will install ${PHP_Info[6]}"
-        ;;
-    8)
-        echo "You will install ${PHP_Info[7]}"
-        ;;
-    9)
-        echo "You will install ${PHP_Info[8]}"
-        ;;
-    10)
-        echo "You will install ${PHP_Info[9]}"
-        ;;
-    11)
-        echo "You will install ${PHP_Info[10]}"
-        ;;
-    12)
-        echo "You will install ${PHP_Info[11]}"
-        ;;
-    13)
-        echo "You will install ${PHP_Info[12]}"
-        ;;
-    14)
-        echo "You will install ${PHP_Info[13]}"
-        ;;
-    15)
-        echo "You will install ${PHP_Info[14]}"
-        ;;
-    16)
-        echo "You will install ${PHP_Info[15]}"
-        ;;
+    [2-9]|1[0-7]) ;;
     *)
-        echo "No input,You will install ${PHP_Info[13]}"
-        PHPSelect="14"
+        PHPSelect="$PHP_Default_Select"
+        ;;
     esac
+    echo "You will install ${PHP_Info[PHPSelect-1]}"
 }
 
 MemoryAllocator_Selection()
@@ -271,6 +219,10 @@ Apache_Selection()
     else
         echo "No input,You will install ${Apache_Info[1]}"
         ApacheSelect="2"
+    fi
+    if [[ "${PHPSelect}" = "17" && "${ApacheSelect}" = "1" ]]; then
+        Echo_Red "PHP 8.6 requires Apache 2.4. Select Apache option 2."
+        return 1
     fi
     if [[ "${PHPSelect}" = "1" && "${ApacheSelect}" = "2" ]]; then
         Echo_Red "PHP 5.2.17 is not compatible with Apache 2.4.*."
@@ -575,7 +527,7 @@ Validate_Official_URL()
         https://github.com/openresty/lua-resty-core/archive/refs/tags/*|\
         https://github.com/openresty/lua-resty-lrucache/archive/refs/tags/*|\
         https://github.com/openresty/luajit2/archive/refs/tags/*|\
-        https://github.com/PCRE2Project/pcre1/releases/download/pcre-8.45/*|\
+        https://github.com/PCRE2Project/pcre2/releases/download/pcre2-*/*|\
         https://github.com/unicode-org/icu/releases/download/*|\
         https://github.com/vision5/ngx_devel_kit/archive/refs/tags/*)
             return 0
@@ -630,19 +582,21 @@ Tar_Cd()
     local FileName=$1
     local DirName=$2
     local extension=${FileName##*.}
-    cd ${cur_dir}/src
-    [[ -d "${DirName}" ]] && rm -rf ${DirName}
+    cd "${cur_dir}/src" || return 1
+    if [ -d "${DirName}" ]; then
+        rm -rf -- "${DirName}" || return 1
+    fi
     echo "Uncompress ${FileName}..."
     if [ "$extension" == "gz" ] || [ "$extension" == "tgz" ]; then
-        tar zxf "${FileName}"
+        tar zxf "${FileName}" || return 1
     elif [ "$extension" == "bz2" ]; then
-        tar jxf "${FileName}"
+        tar jxf "${FileName}" || return 1
     elif [ "$extension" == "xz" ]; then
-        tar Jxf "${FileName}"
+        tar Jxf "${FileName}" || return 1
     fi
     if [ -n "${DirName}" ]; then
         echo "cd ${DirName}..."
-        cd ${DirName}
+        cd -- "${DirName}"
     fi
 }
 
@@ -781,7 +735,7 @@ Check_CMPT()
         Echo_Red "MySQL installation is supported only through the official MySQL APT repository on Debian or Ubuntu."
         exit 1
     fi
-    if [[ "${PHPSelect}" =~ ^(10|1[1-6])$ ]]; then
+    if [[ "${PHPSelect}" =~ ^1[0-7]$ ]]; then
         if echo "${Ubuntu_Version}" | grep -Eqi "^1[0-7]\." || echo "${Debian_Version}" | grep -Eqi "^[4-8]" || echo "${Raspbian_Version}" | grep -Eqi "^[4-8]" || echo "${CentOS_Version}" | grep -Eqi "^[4-6]"  || echo "${RHEL_Version}" | grep -Eqi "^[4-6]" || echo "${Fedora_Version}" | grep -Eqi "^2[0-3]"; then
             Echo_Red "PHP 7.4 and PHP 8.* please use latest linux distributions!"
             exit 1

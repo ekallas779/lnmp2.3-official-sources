@@ -39,14 +39,12 @@ Install_Only_Nginx()
     Modify_Source
     Nginx_Dependent
     cd ${cur_dir}/src
-    Download_Files https://github.com/PCRE2Project/pcre1/releases/download/pcre-8.45/${Pcre_Ver}.tar.bz2 ${Pcre_Ver}.tar.bz2
-    Install_Pcre
     if [ `grep -L '/usr/local/lib'    '/etc/ld.so.conf'` ]; then
         echo "/usr/local/lib" >> /etc/ld.so.conf
     fi
     ldconfig
-    Download_Files https://nginx.org/download/${Nginx_Ver}.tar.gz ${Nginx_Ver}.tar.gz
-    Install_Nginx
+    Download_Files https://nginx.org/download/${Nginx_Ver}.tar.gz ${Nginx_Ver}.tar.gz || return 1
+    Install_Nginx || return 1
     StartUp nginx
     rm -rf ${cur_dir}/src/${Nginx_Ver}
     [[ -d "${cur_dir}/src/${Openssl_Ver}" ]] && rm -rf ${cur_dir}/src/${Openssl_Ver}
